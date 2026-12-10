@@ -20,7 +20,8 @@ MotionManager::MotionManager(
 
     Kinematics& solver,
 
-    PenController& pen
+    PenController& pen,
+    SynchronizedMotionExecutor& synchronizedExecutor
 )
     : motor1(motor1),
       tmc1(tmc1),
@@ -35,7 +36,8 @@ MotionManager::MotionManager(
       homing2(homing2),
 
       solver(solver),
-      pen(pen)
+      pen(pen),
+      synchronizedExecutor(synchronizedExecutor)
 {
 }
 
@@ -123,17 +125,25 @@ bool MotionManager::startPreparedMotion()
     xSemaphoreGive(trajectoryMutex);
 
 
-    motionExecutor1.start(
-        std::move(trajectory1),
-        timeStep
-    );
+    // Nie rozpoczynaj nowego ruchu,
+    // jeśli silniki wykonują już trajektorię.
+    if (isExecutingMotion())
+    {
+        return false;
+    }
 
-    motionExecutor2.start(
+    // Wyłącz autonomiczne generowanie STEP.
+    motor1.stop();
+    motor2.stop();
+
+    // Uruchom obie trajektorie wspólnie.
+    synchronizedExecutor.start(
+        std::move(trajectory1),
         std::move(trajectory2),
         timeStep
     );
 
-    return true;
+    return synchronizedExecutor.isActive();
 }
 
 bool MotionManager::isTrajectoryReady()
@@ -880,6 +890,7 @@ bool MotionManager::isBusy()
         isTrajectoryReady() ||
         motionExecutor1.isActive() ||
         motionExecutor2.isActive() ||
+        synchronizedExecutor.isActive() ||
         isPauseActive();
 }
 
@@ -910,5 +921,22 @@ void MotionManager::clearPreparedMotion()
     );
 }
 
+bool MotionManager::isExecutingMotion() const
+{
+    return
+        motionExecutor1.isActive() ||
+        motionExecutor2.isActive() ||
+        synchronizedExecutor.isActive();
+}
+
+bool MotionManager::isSynchronizedMotionActive() const
+{
+    return synchronizedExecutor.isActive();
+}
+
+void MotionManager::stopSynchronizedMotion()
+{
+    synchronizedExecutor.stop();
+}
 
 

@@ -93,6 +93,7 @@ bool HomingSequence::request()
 
 void HomingSequence::start()
 {
+    motionManager_.stopSynchronizedMotion();
     motionManager_.clearLiveTarget();
 
     executor1_.stop();

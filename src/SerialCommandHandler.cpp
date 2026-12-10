@@ -367,6 +367,14 @@ void SerialCommandHandler::handleSerialCommand(
         return;
     }
 
+    if (
+        (group == "m1" || group == "m2") &&
+        motionManager.isSynchronizedMotionActive()
+    )
+    {
+        sendResponse("ERR XY MOTION ACTIVE");
+        return;
+    }
 
     if (
         (group == "m1" || group == "m2") &&
@@ -1074,10 +1082,7 @@ void SerialCommandHandler::handleMotionCommand(
 
     // Nie przyjmujemy nowego ruchu,
     // gdy silniki wykonują poprzednia trajektorie.
-    if (
-        motionExecutors_[0]->isActive() ||
-        motionExecutors_[1]->isActive()
-    )
+    if (motionManager.isBusy())
     {
         Serial.println(
             "ERR motion already active"
@@ -1285,6 +1290,11 @@ void SerialCommandHandler::updatePendingMotion()
         return;
     }
 
+    if (motionManager.isExecutingMotion())
+    {
+        return;
+    }
+
     if (motionManager.isTrajectoryReady())
     {
         if (!motionManager.startPreparedMotion())
@@ -1322,6 +1332,8 @@ void SerialCommandHandler::updatePendingMotion()
 
 void SerialCommandHandler::stopAll()
 {
+    motionManager.stopSynchronizedMotion();
+
     motionExecutors_[0]->stop();
     motionExecutors_[1]->stop();
 

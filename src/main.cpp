@@ -18,6 +18,7 @@
 #include "NetworkManager.hpp"
 #include "HomingSequence.hpp"
 #include "PlotterController.hpp"
+#include "SynchronizedMotionExecutor.hpp"
 
 RTC_DATA_ATTR uint32_t lastCrashStage = 0;
 
@@ -125,6 +126,11 @@ MotionExecutor motion_executor2(
     0.01
 );
 
+SynchronizedMotionExecutor synchronizedExecutor(
+    motor1,
+    motor2
+);
+
 TrajectoryGenerator trajectory_generator1(stepsPerRevolution);
 TrajectoryGenerator trajectory_generator2(stepsPerRevolution);
 
@@ -178,7 +184,8 @@ MotionManager motionManager(
     homingMotor2,
 
     Solver,
-    pen
+    pen,
+    synchronizedExecutor
 );
 
 HomingSequence homingSequence(
@@ -425,8 +432,15 @@ void loop()
     // Trajektorie
     // ----------------------------------------
 
-    motion_executor1.update();
-    motion_executor2.update();
+    if (synchronizedExecutor.isActive())
+    {
+        synchronizedExecutor.update();
+    }
+    else
+    {
+        motion_executor1.update();
+        motion_executor2.update();
+    }
 
     motionManager.updatePause();
 
@@ -443,8 +457,7 @@ void loop()
     if (
         homingSequence.isReady() &&
         !motionManager.isPauseActive() &&
-        !motion_executor1.isActive() &&
-        !motion_executor2.isActive()
+        !motionManager.isExecutingMotion()
     )
     {
         if (motionManager.isTrajectoryReady())

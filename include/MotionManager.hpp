@@ -13,9 +13,11 @@
 #include "Homing.hpp"
 #include "Kinematics.hpp"
 #include "PenController.hpp"
+#include "SynchronizedMotionExecutor.hpp"
 
 #include <vector>
 #include <atomic>
+
 
 
 class MotionManager
@@ -32,6 +34,8 @@ private:
     MotionExecutor& motionExecutor2;
     TrajectoryGenerator& trajectoryGenerator2;
     Homing& homing2;
+
+    SynchronizedMotionExecutor& synchronizedExecutor;
 
     Kinematics& solver;
 
@@ -121,7 +125,8 @@ public:
 
         Kinematics& solver,
 
-        PenController& pen
+        PenController& pen,
+        SynchronizedMotionExecutor& synchronizedExecutor
     );
 
     bool A2B(
@@ -215,5 +220,9 @@ public:
     bool isBusy();
 
     void clearPreparedMotion();
+    
+    bool isExecutingMotion() const;
+    bool isSynchronizedMotionActive() const;
+    void stopSynchronizedMotion();
 };
 
