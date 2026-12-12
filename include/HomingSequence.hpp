@@ -39,9 +39,6 @@ public:
     // Wywoływane przy komendzie "home". Odmawia, jeśli HOME już trwa.
     bool request();
 
-    // Uruchamia HOME; wykorzystywane także przy starcie ESP32.
-    void start();
-
     // Wywoływane raz na przebieg loop().
     void update();
 
@@ -56,6 +53,7 @@ public:
     int state() const;
 
 private:
+    void start();
     int64_t angleToSteps(double angle) const;
 
     MotorDriver& motor1_;

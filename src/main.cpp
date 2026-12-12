@@ -246,7 +246,9 @@ PlotterController plotterController(
 // --------------------------------------------------
 
 void setup() {
-    
+    motor1.begin();
+    motor2.begin();
+
     Serial.begin(DEBUG_BAUD_RATE);
     delay(200);
 
@@ -261,7 +263,6 @@ void setup() {
     Serial.println();
     Serial.println("Start programu");
 
-    motor1.begin();
     Serial1.begin(
         TMC1_BAUD_RATE,
         SERIAL_8N1,
@@ -269,7 +270,6 @@ void setup() {
         TMC1_TX_PIN
     );
 
-    motor2.begin();
     Serial2.begin(
         TMC2_BAUD_RATE,
         SERIAL_8N1,
@@ -327,13 +327,9 @@ void setup() {
 
     motor1.setDirection(true);
     motor1.setSpeed(INITIAL_SPEED);
-    motor1.enable();
-    motor1.start();
     
     motor2.setDirection(true);
     motor2.setSpeed(INITIAL_SPEED);
-    motor2.enable();
-    motor2.start();
 
     Serial.println("Drivers configured");
 
@@ -393,7 +389,7 @@ void setup() {
         Serial.println("OTA task ERROR");
     }
 
-    homingSequence.start();
+    sendResponse("MOTORS DISABLED");
 }
 
 // --------------------------------------------------

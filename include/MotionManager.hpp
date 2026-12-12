@@ -14,6 +14,7 @@
 #include "Kinematics.hpp"
 #include "PenController.hpp"
 #include "SynchronizedMotionExecutor.hpp"
+#include "ParametricCurve.hpp"
 
 #include <vector>
 #include <atomic>
@@ -52,7 +53,8 @@ private:
     {
         A2B,
         LINE,
-        ARC
+        ARC,
+        PARAMETRIC
     };
 
     struct MotionRequest
@@ -77,6 +79,37 @@ private:
 
         double timeStep;
     };
+
+
+    struct CurvePath
+    {
+        std::vector<int> first;
+        std::vector<int> second;
+
+        double dt = 0.01;
+    };
+
+    enum class Phase
+    {
+        Idle,
+        Planning,
+        Approach,
+        Lowering,
+        Drawing,
+        Cancelled
+    };
+
+    Phase phase = Phase::Idle;
+
+    uint32_t penChanged = 0;
+
+    ParametricCurve plannedCurve;
+
+    ParametricCurve curve_;
+
+    double curveTime = 0.0;
+
+    bool curveActive = false;
 
     QueueHandle_t motionQueue = nullptr;
     TaskHandle_t plannerTaskHandle = nullptr;
@@ -224,5 +257,36 @@ public:
     bool isExecutingMotion() const;
     bool isSynchronizedMotionActive() const;
     void stopSynchronizedMotion();
+
+    void MotionManager::updateCurve()
+    {
+        if (!curveActive || !canPlanNext())
+            return;
+
+        double tEnd = std::min(
+            curveTime + 1.0,
+            curve_.duration()
+        );
+
+        if (planCurve(curveTime, tEnd))
+        {
+            curveTime = tEnd;
+
+            if (curveTime >= curve_.duration())
+                curveActive = false;
+        }
+    }
+
+    bool MotionManager::parametric(
+    double tStart,
+    double tEnd,
+    double dt
+    )
+    {
+        if (!solver.parametric(curve_, tStart, tEnd, dt))
+            return false;
+
+        return prepareTrajectory(dt);
+    }
 };
 

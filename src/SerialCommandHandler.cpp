@@ -46,7 +46,8 @@ void SerialCommandHandler::printHelp()
     Serial.println("GLOBAL:");
     Serial.println("  help");
     Serial.println("  stop");
-    Serial.println("  home");
+    Serial.println("  START (enable both motors)");
+    Serial.println("  home (manual homing after START)");
 
     Serial.println();
     Serial.println("MOTOR:");
@@ -284,6 +285,12 @@ void SerialCommandHandler::handleSerialCommand(
     // --------------------------------------------
 
   
+    if ((group == "motion" || group == "gcode") && !homingSequence.isReady())
+    {
+        sendResponse("ERR HOME REQUIRED");
+        return;
+    }
+
     if (group == "gcode")
     {
         if (rest.isEmpty())

@@ -1,4 +1,5 @@
 #include "Kinematics.hpp"
+#include "ParametricCurve.hpp"
 
 extern void sendResponse(const char* message);
 
@@ -7,8 +8,42 @@ Kinematics::Kinematics()
     // Constructor implementation (if needed)
 }
 
-void Kinematics::pathInput(double dt)
+bool Kinematics::parametric(
+    const ParametricCurve& curve,
+    double tStart,
+    double tEnd,
+    double dt
+)
 {
+    x_vect.clear();
+    y_vect.clear();
+
+    for (double t = tStart; t < tEnd; t += dt)
+    {
+        double x, y;
+
+        if (!curve.point(t, x, y))
+            return false;
+
+        x_vect.push_back(x);
+        y_vect.push_back(y);
+    }
+
+    double x, y;
+
+    if (!curve.point(tEnd, x, y))
+        return false;
+
+    x_vect.push_back(x);
+    y_vect.push_back(y);
+
+    return true;
+}
+
+
+void Kinematics::pathInputByHand(double dt)
+{
+    //na razie nie działa
     double frequency = 0.1;
     for (size_t i = 0; i < 1/dt; ++i)
     {
@@ -25,6 +60,8 @@ void Kinematics::setPath(std::vector<double>& x_vect, std::vector<double>& y_vec
 
 bool Kinematics::compute()
 {
+    // takes the x_vect and y_vect and computes the corresponding theta_1_vect and theta_2_vect
+
     theta_1_vect.clear();
     theta_2_vect.clear();
 
@@ -513,6 +550,47 @@ bool Kinematics::generateArc(
     // Gwarantujemy dokładny punkt końcowy
     x_vect.back() = pointB_x;
     y_vect.back() = pointB_y;
+
+    return true;
+}
+
+bool Kinematics::parametric(
+    const ParametricCurve& curve,
+    double timeStep
+)
+{
+    double T = curve.duration();
+
+    if (T <= 0.0 || timeStep <= 0.0)
+    {
+        return false;
+    }
+
+    int samples = std::ceil(T / timeStep);
+
+    x_vect.clear();
+    y_vect.clear();
+
+    x_vect.reserve(samples + 1);
+    y_vect.reserve(samples + 1);
+
+    for (int i = 0; i <= samples; i++)
+    {
+        double t = (double)i / samples * T;
+
+        double x;
+        double y;
+
+        if (!curve.point(t, x, y))
+        {
+            x_vect.clear();
+            y_vect.clear();
+            return false;
+        }
+
+        x_vect.push_back(x);
+        y_vect.push_back(y);
+    }
 
     return true;
 }

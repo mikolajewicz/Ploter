@@ -73,7 +73,7 @@ GCODE_TOGGLE_HEIGHT = 30
 
 gcode_panel_open = True
 tablet_control_enabled = True
-motors_enabled = True
+motors_enabled = False
 
 PLOTTER_DRAW_MIN_DISTANCE_MM = 0.3
 
@@ -186,6 +186,7 @@ class PlotterConnection:
                 timeout=0.01
             )
 
+            self.send("STATE\n")
             print(
                 "USB connected:",
                 SERIAL_PORT
@@ -910,7 +911,7 @@ enable_button = shapes.Rectangle(
 )
 
 enable_label = pyglet.text.Label(
-    "DISABLE",
+    "START",
     anchor_x="center",
     anchor_y="center",
     color=(255, 255, 255, 255),
@@ -1205,7 +1206,7 @@ HOME_MOVED = 3
 
 
 
-home_state = HOME_MOVED
+home_state = HOME_IDLE
 
 
 
@@ -1438,7 +1439,7 @@ def on_mouse_press(x, y, button, modifiers):
 
             send_command("DISABLE")
         else:
-            send_command("ENABLE")
+            send_command("START")
 
         return
 
@@ -1456,8 +1457,7 @@ def on_mouse_press(x, y, button, modifiers):
             return
 
         if home_state != HOME_HOMING:
-            set_home_state(HOME_HOMING)
-            send_command("home")
+            send_command("HOME")
 
         return
 
@@ -1619,7 +1619,7 @@ def send_tablet_position(
     global last_send_time
     global tablet_control_enabled
 
-    if homing_active:
+    if not motors_enabled or home_state not in (HOME_READY, HOME_MOVED):
         return
 
     if not tablet_control_enabled:
@@ -2004,11 +2004,15 @@ def handle_esp_line(line):
 
     parts = line.split()
 
-    if line == "MOTORS DISABLED":
+    if line == "TCP CONNECTED":
+        send_command("STATE")
+        return
+
+    if line in ("MOTORS DISABLED", "ERR START REQUIRED"):
         motors_enabled = False
         tablet_control_enabled = False
 
-        enable_label.text = "ENABLE"
+        enable_label.text = "START"
 
         set_home_state(HOME_IDLE)
 
@@ -2017,10 +2021,17 @@ def handle_esp_line(line):
         return
 
 
-    if line == "MOTORS ENABLED":
+    if line in ("STATE STARTED", "STATE READY", "STATE HOMING", "MOTORS ENABLED"):
         motors_enabled = True
 
         enable_label.text = "DISABLE"
+
+        if line == "STATE STARTED":
+            set_home_state(HOME_IDLE)
+        elif line == "STATE HOMING":
+            set_home_state(HOME_HOMING)
+        elif line == "STATE READY" and home_state != HOME_MOVED:
+            set_home_state(HOME_READY)
 
         print("PC: Motors enabled")
 

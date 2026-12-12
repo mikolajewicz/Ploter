@@ -3,14 +3,28 @@
 #include <cmath>
 #include <vector>
 #include <Arduino.h>
+#include "ParametricCurve.hpp"
 
+
+class ParametricCurve;
 class Kinematics
 {
 public:
     Kinematics();
+    
     bool compute();
+
+    bool Kinematics::parametric(
+        const ParametricCurve& curve,
+        double startTime,
+        double endTime,
+        double timeStep
+    );
+
     void setPath(std::vector<double>& x_vect, std::vector<double>& y_vect);
-    void pathInput(double dt);
+
+    void pathInputByHand(double dt);
+    
     bool A2B(
         double pointA_x,
         double pointA_y,
@@ -52,7 +66,18 @@ public:
         double speed, // mm/s
         double timeStep = 0.01);
 
-        
+    bool parametric(
+        const ParametricCurve& curve,
+        double timeStep = 0.01);
+
+    void clearPath()
+    {
+        x_vect.clear();
+        y_vect.clear();
+        theta_1_vect.clear();
+        theta_2_vect.clear();
+    }
+
 private:
     std::vector<double> x_vect;
     std::vector<double> y_vect;

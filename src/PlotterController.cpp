@@ -8,7 +8,9 @@
 #include "GCodeProgram.hpp"
 #include "SerialCommandHandler.h"
 
+#include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 PlotterController::PlotterController(
     MotorDriver& motor1,
@@ -37,9 +39,46 @@ void PlotterController::processCommands()
     if (tcpCommands != nullptr &&
         xQueueReceive(tcpCommands, &command, 0) == pdTRUE)
     {
-        if (strcmp(command.text, "GCODE_RUN") == 0)
+        if (strcasecmp(command.text, "START") == 0)
         {
-            if (!homingSequence_.isReady())
+            if (!started_)
+            {
+                motor1_.enable();
+                motor2_.enable();
+                started_ = true;
+            }
+            sendResponse("MOTORS ENABLED");
+        }
+        else if (strcasecmp(command.text, "STATE") == 0)
+        {
+            if (!started_) sendResponse("MOTORS DISABLED");
+            else if (homingSequence_.isActive()) sendResponse("STATE HOMING");
+            else if (homingSequence_.isReady()) sendResponse("STATE READY");
+            else sendResponse("STATE STARTED");
+        }
+        else if (strncmp(command.text, "CURVE ", 6) == 0)
+        {
+            // Sam zapis wzorów w RAM jest dostępny również przed START.
+            // Nie zmieniamy wielkości liter, t i T mają inne znaczenie.
+            if (gcodeProgram_.isRunning() || homingSequence_.isActive())
+            {
+                sendResponse("ERR CURVE BUSY");
+            }
+            else if (curve_.compileCommand(command.text))
+            {
+                sendResponse("CURVE OK");
+            }
+            else
+            {
+                char response[96];
+                std::snprintf(response, sizeof(response), "ERR CURVE %s", curve_.error());
+                sendResponse(response);
+            }
+        }
+        else if (strcmp(command.text, "GCODE_RUN") == 0)
+        {
+            if (!started_) sendResponse("ERR START REQUIRED");
+            else if (!homingSequence_.isReady())
             {
                 sendResponse("ERR GCODE HOME");
             }
@@ -48,7 +87,7 @@ void PlotterController::processCommands()
                 sendResponse("ERR GCODE RUN");
             }
         }
-        else if (strcmp(command.text, "stop") == 0)
+        else if (strcasecmp(command.text, "stop") == 0)
         {
             stop();
         }
@@ -56,12 +95,19 @@ void PlotterController::processCommands()
         {
             stop();
 
+            started_ = false;
             motor1_.disable();
             motor2_.disable();
             homingSequence_.reset();
             pen_.up();
 
             sendResponse("MOTORS DISABLED");
+        }
+        else if (!started_ && strcasecmp(command.text, "help") != 0 &&
+                 strcasecmp(command.text, "m1 status") != 0 &&
+                 strcasecmp(command.text, "m2 status") != 0)
+        {
+            sendResponse("ERR START REQUIRED");
         }
         else if (strcmp(command.text, "ENABLE") == 0)
         {
@@ -80,7 +126,7 @@ void PlotterController::processCommands()
     if (tabletCommands != nullptr &&
         xQueueReceive(tabletCommands, &command, 0) == pdTRUE)
     {
-        if (!gcodeProgram_.isRunning())
+        if (started_ && homingSequence_.isReady() && !gcodeProgram_.isRunning())
         {
             commandHandler_.processCommand(command.text);
         }

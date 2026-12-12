@@ -769,7 +769,7 @@ bool GCodeInterpreter::isInsideWorkspace(
 )
 {
     constexpr double X_MAX = 138.5;
-    constexpr double Y_MAX = 95.0;
+    constexpr double Y_MAX = 100.0;
 
     return
         x >= -X_MAX &&

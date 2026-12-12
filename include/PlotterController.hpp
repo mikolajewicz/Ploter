@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ParametricCurve.hpp"
+
 class MotorDriver;
 class MotionManager;
 class HomingSequence;
@@ -26,6 +28,8 @@ public:
     void stop();
 
 private:
+    bool started_ = false;
+    ParametricCurve curve_;
     MotorDriver& motor1_;
     MotorDriver& motor2_;
     MotionManager& motionManager_;

@@ -224,6 +224,17 @@ void MotionManager::plannerTask()
 
         switch (request.type)
         {
+            case MotionType::PARAMETRIC:
+            {
+                success = parametric(
+                    request.tStart,
+                    request.tEnd,
+                    request.timeStep
+                );
+
+                break;
+            }
+
             case MotionType::A2B:
             {
                 lastCrashStage = 120;
@@ -680,7 +691,7 @@ bool MotionManager::followTarget()
     }
 
     constexpr double X_MAX = 138.5;
-    constexpr double Y_MAX = 95.0;
+    constexpr double Y_MAX = 100.0;
     constexpr double MAX_SPEED = 500.0; // mm/s
     constexpr double MAX_ACCELERATION = 2000.0; // mm/s^2
 
