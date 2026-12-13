@@ -218,7 +218,8 @@ class Ploter(Okno):
         if not oczekiwanie:
             self.start_po_wzorach = False
             self.limit_krzywej.stop()
-        for pole in (self.wzor_x, self.wzor_y, self.czas_krzywej, self.wyslij_krzywa, self.start_krzywej):
+        for pole in (self.wzor_x, self.wzor_y, self.czas_krzywej, self.wyslij_krzywa,
+                     self.start_krzywej, self.rysuj_krzywa):
             pole.setEnabled(not oczekiwanie)
         self.stan_krzywej.setText(komunikat)
 
@@ -232,7 +233,7 @@ class Ploter(Okno):
         komenda = tekst.upper()
         if komenda in ("STOP", "DISABLE", "HOME"):
             self.start_po_wzorach = False
-        if (komenda.startswith("CURVE ") or komenda == "CURVE_RUN") and self.limit_krzywej.isActive():
+        if (komenda.startswith("CURVE ") or komenda.startswith("CURVE_RUN")) and self.limit_krzywej.isActive():
             self.wpis("Zaczekaj na odpowiedź ESP32 na poprzednie wzory.")
             return
         if komenda in ("STOP", "DISABLE"):
@@ -349,7 +350,7 @@ class Ploter(Okno):
                 self.start_po_wzorach = False
                 if self.lacze.transfer or not self.mozna_uruchomic():
                     self.wynik_krzywej("Anulowano start krzywej.")
-                elif self.wyslij_linie("CURVE_RUN"):
+                elif self.wyslij_linie("CURVE_RUN DRAW" if self.rysuj_krzywa.isChecked() else "CURVE_RUN TEST"):
                     self.limit_krzywej.start(5000)
                     self.wynik_krzywej("Oczekiwanie na start krzywej…", oczekiwanie=True)
                 else:

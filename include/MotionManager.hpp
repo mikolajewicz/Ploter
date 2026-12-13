@@ -256,7 +256,7 @@ public:
     bool isExecutingMotion() const;
     bool isSynchronizedMotionActive() const;
     
-    bool startCurve(const ParametricCurve& formula);
+    bool startCurve(const ParametricCurve& formula, bool draw);
 
     void updateCurve();
 

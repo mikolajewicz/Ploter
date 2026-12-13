@@ -1,13 +1,62 @@
 """Układ okna i wygląd kontrolek."""
 
-from PyQt6.QtCore import QEvent, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFontDatabase, QPainter
+from math import cos, sin, pi
+
+from PyQt6.QtCore import QSize, QEvent, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFontDatabase, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPlainTextEdit, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from kartka import Kartka, X_MAX, Y_ESP, PAS
+
+
+# Nazwa, x(t), y(t), czas w sekundach, miniatura dla kąta od 0 do 2*pi.
+KRZYWE = (
+    ("Okrąg", "40*cos(pi*t/5)", "40*sin(pi*t/5)", 10,
+     lambda a: (40*cos(a), 40*sin(a))),
+    ("Ósemka", "60*sin(2*pi*t/15)", "30*sin(4*pi*t/15)", 15,
+     lambda a: (60*sin(a), 30*sin(2*a))),
+    ("Serce", "64*sin(2*pi*t/25)^3",
+     "52*cos(2*pi*t/25)-20*cos(4*pi*t/25)-8*cos(6*pi*t/25)-4*cos(8*pi*t/25)", 25,
+     lambda a: (64*sin(a)**3, 52*cos(a)-20*cos(2*a)-8*cos(3*a)-4*cos(4*a))),
+    ("Spirala", "70*t/T*cos(10*pi*t/T)", "70*t/T*sin(10*pi*t/T)", 40,
+         lambda a: (70*a/(2*pi)*cos(5*a), 70*a/(2*pi)*sin(5*a))),
+    ("Róża", "70*cos(4*pi*t/15)*cos(pi*t/15)", "70*cos(4*pi*t/15)*sin(pi*t/15)", 30,
+     lambda a: (70*cos(4*a)*cos(a), 70*cos(4*a)*sin(a))),
+    ("Lissajous", "70*sin(pi*t/5)", "50*sin(4*pi*t/15)", 30,
+     lambda a: (70*sin(3*a), 50*sin(4*a))),
+    ("Epicykloida",
+    "50*sin(t)-22.5*sin(10*t/3)",
+    "50*cos(t)-22.5*cos(10*t/3)", 18.850,
+    lambda a: (50*sin(3*a)-22.5*sin(10*a),
+                -50*cos(3*a)+22.5*cos(10*a))),
+)
+
+
+def ikona_krzywej(punkt):
+    trasa = QPainterPath()
+    for i in range(361):
+        x, y = punkt(2*pi*i/360)
+        if i == 0:
+            trasa.moveTo(x, -y)
+        else:
+            trasa.lineTo(x, -y)
+    ramka = trasa.boundingRect()
+    skala = min(32 / ramka.width(), 26 / ramka.height())
+    obraz = QPixmap(72, 60)
+    obraz.setDevicePixelRatio(2.0)
+    obraz.fill(Qt.GlobalColor.transparent)
+    p = QPainter(obraz)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.translate(18, 15)
+    p.scale(skala, skala)
+    p.translate(-ramka.center().x(), -ramka.center().y())
+    p.setPen(QPen(QColor("#3489e8"), 1.35 / skala))
+    p.drawPath(trasa)
+    p.end()
+    return QIcon(obraz)
 
 
 class Przelacznik(QCheckBox):
@@ -188,15 +237,26 @@ class Okno(QMainWindow):
     def formularz_krzywej(self, czcionka):
         strona = QWidget()
         uklad = QVBoxLayout(strona)
-        uklad.setContentsMargins(0, 14, 0, 0)
-        uklad.setSpacing(12)
-        uklad.addWidget(QLabel("Położenie pisaka w milimetrach"))
+        uklad.setContentsMargins(0, 8, 0, 0)
+        uklad.setSpacing(8)
+        siatka = QGridLayout()
+        siatka.setSpacing(6)
+        for i, (nazwa, x, y, czas, punkt) in enumerate(KRZYWE):
+            kafel = QPushButton(ikona_krzywej(punkt), nazwa)
+            kafel.setObjectName("kafel")
+            kafel.setIconSize(QSize(36, 30))
+            kafel.setToolTip(f"Wstaw wzory i czas {czas} s bez uruchamiania plotera")
+            kafel.clicked.connect(
+                lambda _, x=x, y=y, czas=czas, nazwa=nazwa: self.wstaw_krzywa(x, y, czas, nazwa))
+            siatka.addWidget(kafel, i // 3, i % 3)
+            siatka.setColumnStretch(i % 3, 1)
+        uklad.addLayout(siatka)
         pola = QFormLayout()
         pola.setSpacing(10)
         self.wzor_x = QLineEdit()
         self.wzor_y = QLineEdit()
-        self.wzor_x.setPlaceholderText("80*sin(2*pi*t/T)")
-        self.wzor_y.setPlaceholderText("40*sin(4*pi*t/T)")
+        self.wzor_x.setPlaceholderText("80*sin(pi*t/6)")
+        self.wzor_y.setPlaceholderText("40*sin(pi*t/3)")
         for os, pole in (("x", self.wzor_x), ("y", self.wzor_y)):
             pole.setFont(czcionka)
             pole.setClearButtonEnabled(True)
@@ -210,9 +270,13 @@ class Okno(QMainWindow):
         pola.addRow("Czas T", self.czas_krzywej)
         uklad.addLayout(pola)
 
-        opis = QLabel("Czas t biegnie od 0 do T sekund. Kąty podawaj w radianach.")
+        opis = QLabel("W gotowych wzorach T określa tylko czas rysowania.")
         opis.setWordWrap(True)
         uklad.addWidget(opis)
+        self.rysuj_krzywa = Przelacznik("Rysuj pisakiem")
+        self.rysuj_krzywa.setChecked(False)
+        self.rysuj_krzywa.setToolTip("Włącz, aby po dojeździe opuścić pisak. Wyłącz, aby wykonać próbę.")
+        uklad.addWidget(self.rysuj_krzywa)
         uklad.addStretch()
         self.stan_krzywej = QLabel("Wysłanie wzorów nie uruchamia ruchu.")
         self.stan_krzywej.setWordWrap(True)
@@ -223,6 +287,20 @@ class Okno(QMainWindow):
         uklad.addWidget(self.stan_krzywej)
         uklad.addLayout(wiersz(self.wyslij_krzywa, self.start_krzywej))
         return strona
+
+    def wstaw_krzywa(self, x, y, czas, nazwa):
+        if not self.wzor_x.isEnabled():
+            return
+        self.wzor_x.setText(x)
+        self.wzor_y.setText(y)
+        self.czas_krzywej.setValue(czas)
+        for pole in (self.wzor_x, self.wzor_y):
+            pole.setCursorPosition(0)
+        if nazwa in ("Spirala", "Cykloida"):
+            self.stan_krzywej.setText("Dłuższy czas wydłuża tor i może wyprowadzić go poza obszar roboczy.")
+        else:
+            self.stan_krzywej.setText("Wczytano wzory. Możesz je edytować przed wysłaniem.")
+        self.wzor_x.setFocus()
 
     def zmien_panel(self):
         widoczny = self.prawa.isHidden()
@@ -277,6 +355,8 @@ class Okno(QMainWindow):
             QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus {{ border-color: #438fff; }}
             QPushButton {{ background: {guzik}; padding: 8px 12px; border-radius: 6px; font-weight: 600; }}
             QPushButton:hover {{ background: {hover}; }}
+            QPushButton#kafel {{ padding: 4px; border: 1px solid {linia}; }}
+            QPushButton#kafel:hover, QPushButton#kafel:focus {{ border-color: #438fff; }}
             QPushButton#stop {{ background: #c63748; color: white; }}
             QPushButton#wykonaj {{ background: #2865cc; color: white; }}
             QPushButton:pressed {{ padding-top: 9px; padding-bottom: 7px; }}

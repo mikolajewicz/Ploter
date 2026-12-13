@@ -218,11 +218,8 @@ void MotionManager::plannerTask()
                     request.timeStep
                 );
 
+                if (!success && curveActive()) failed = true;
                 lastCrashStage = 121;
-
-                if (curveActive() && !success)
-                failed = true;
-
                 break;
             }
 
@@ -888,7 +885,7 @@ bool MotionManager::prepareTrajectory(double dt, bool continuous)
     return true;
 }
 
-bool MotionManager::startCurve(const ParametricCurve& formula)
+bool MotionManager::startCurve(const ParametricCurve& formula, bool draw)
 {
     const double T = formula.duration();
 
@@ -919,7 +916,12 @@ bool MotionManager::startCurve(const ParametricCurve& formula)
     cancelled = failed = false;
 
     curve = &formula;
-    restoreCurvePen = false;
+    restoreCurvePen = draw;
+    if (pen.isDown() && (distance > 0.5 || !draw))
+    {
+        pen.up();
+        startPause(300);
+    }
 
     if (distance > 0.5)
     {
@@ -936,14 +938,6 @@ bool MotionManager::startCurve(const ParametricCurve& formula)
             std::min(std::ceil(duration / 0.01), 599.0);
 
         const double dt = duration / segments;
-
-        restoreCurvePen = pen.isDown();
-
-        if (restoreCurvePen)
-        {
-            pen.up();
-            startPause(300);
-        }
 
         if (!planA2B(current_x, current_y, x, y, duration, dt))
         {
@@ -977,59 +971,37 @@ void MotionManager::cancelCurve()
 
 void MotionManager::updateCurve()
 {
-    if (!curveActive() || isPlanning())
-        return;
-
-    if (cancelled || failed || nextSample == totalSamples)
-    {
-        if (cancelled)
-            clearPreparedMotion();
-
-        if (isExecutingMotion() || isTrajectoryReady())
-            return;
-
+    // Nie czytaj wyniku, dopóki zadanie FreeRTOS nie skończy zapisu.
+    if (!curveActive() || isPlanning()) return;
+    if (cancelled || failed || nextSample == totalSamples) {
+        if (cancelled) clearPreparedMotion();
+        if (isExecutingMotion() || isTrajectoryReady()) return;
         curve = nullptr;
         pen.up();
-
         sendResponse(cancelled ? "CURVE RUN STOPPED" :
-                     failed ? "ERR CURVE PLAN" :
-                     "CURVE RUN FINISHED");
+                     failed ? "ERR CURVE PLAN" : "CURVE RUN FINISHED");
         return;
     }
-
-    if (!canPlanNext())
-        return;
-
-    if (nextSample == 0)
-    {
-        if (isExecutingMotion() || isPauseActive())
-            return;
-
+    if (!canPlanNext()) return;
+    if (nextSample == 0) {
+        // main.cpp uruchamia przygotowany dojazd po zakończeniu pauzy.
+        if (isExecutingMotion() || isPauseActive()) return;
         double x, y;
-
-        if (!curve->point(0, x, y) ||
-            !calculateCurrentPosition() ||
-            !(std::hypot(current_x - x, current_y - y) <= 0.5))
-        {
+        if (!curve->point(0, x, y) || !calculateCurrentPosition() ||
+            !(std::hypot(current_x - x, current_y - y) <= 0.5)) {
             failed = true;
             return;
         }
-
-        if (restoreCurvePen)
-        {
+        if (restoreCurvePen && !pen.isDown()) {
             pen.down();
             restoreCurvePen = false;
             startPause(300);
         }
     }
-
     MotionRequest request{};
     request.type = MotionType::PARAMETRIC;
-
     pendingPlans_.fetch_add(1);
-
-    if (xQueueSend(motionQueue, &request, 0) != pdTRUE)
-    {
+    if (xQueueSend(motionQueue, &request, 0) != pdTRUE) {
         pendingPlans_.fetch_sub(1);
         failed = true;
     }

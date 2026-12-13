@@ -63,14 +63,18 @@ void PlotterController::processCommands()
         {
             sendResponse("ERR CURVE BUSY");
         }
-        else if (strcmp(command.text, "CURVE_RUN") == 0)
+        else if (strcmp(command.text, "CURVE_RUN") == 0 ||
+                 strcmp(command.text, "CURVE_RUN DRAW") == 0 ||
+                 strcmp(command.text, "CURVE_RUN TEST") == 0)
         {
+            const bool draw = strcmp(command.text, "CURVE_RUN DRAW") == 0 ||
+                (strcmp(command.text, "CURVE_RUN") == 0 && pen_.isDown());
             if (!started_) sendResponse("ERR START REQUIRED");
             else if (!homingSequence_.isReady()) sendResponse("ERR HOME REQUIRED");
             else if (!curveValid_) sendResponse("ERR CURVE SEND FIRST");
             else if (gcodeProgram_.isRunning() || homingSequence_.isActive())
                 sendResponse("ERR CURVE BUSY");
-            else if (!motionManager_.startCurve(curve_))
+            else if (!motionManager_.startCurve(curve_, draw))
                 sendResponse("ERR CURVE CHECK START POSITION, TIME OR MOTORS");
             else sendResponse("CURVE RUN STARTED");
         }
