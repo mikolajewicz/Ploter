@@ -8,38 +8,30 @@ Kinematics::Kinematics()
     // Constructor implementation (if needed)
 }
 
-bool Kinematics::parametric(
-    const ParametricCurve& curve,
-    double tStart,
-    double tEnd,
-    double dt
-)
+
+bool Kinematics::parametric(const ParametricCurve& curve, unsigned first,
+                            unsigned count, double dt)
 {
+    if (!count || count > 100 || !std::isfinite(dt) || dt <= 0) return false;
     x_vect.clear();
     y_vect.clear();
+    x_vect.reserve(count + 1);
+    y_vect.reserve(count + 1);
 
-    for (double t = tStart; t < tEnd; t += dt)
-    {
+    // Sąsiednie fragmenty mają wspólny punkt, ale nie powtarzają ruchu.
+    for (unsigned i = 0; i <= count; ++i) {
         double x, y;
-
-        if (!curve.point(t, x, y))
+        const double t = (first + i) * dt;
+        if (!curve.point(t < curve.duration() ? t : curve.duration(), x, y))
             return false;
-
+        if (std::abs(x) > 130 || std::abs(y) > 95) return false;
+        if (i && std::hypot(x - x_vect.back(), y - y_vect.back()) > 150 * dt)
+            return false;
         x_vect.push_back(x);
         y_vect.push_back(y);
     }
-
-    double x, y;
-
-    if (!curve.point(tEnd, x, y))
-        return false;
-
-    x_vect.push_back(x);
-    y_vect.push_back(y);
-
     return true;
 }
-
 
 void Kinematics::pathInputByHand(double dt)
 {
@@ -550,47 +542,6 @@ bool Kinematics::generateArc(
     // Gwarantujemy dokładny punkt końcowy
     x_vect.back() = pointB_x;
     y_vect.back() = pointB_y;
-
-    return true;
-}
-
-bool Kinematics::parametric(
-    const ParametricCurve& curve,
-    double timeStep
-)
-{
-    double T = curve.duration();
-
-    if (T <= 0.0 || timeStep <= 0.0)
-    {
-        return false;
-    }
-
-    int samples = std::ceil(T / timeStep);
-
-    x_vect.clear();
-    y_vect.clear();
-
-    x_vect.reserve(samples + 1);
-    y_vect.reserve(samples + 1);
-
-    for (int i = 0; i <= samples; i++)
-    {
-        double t = (double)i / samples * T;
-
-        double x;
-        double y;
-
-        if (!curve.point(t, x, y))
-        {
-            x_vect.clear();
-            y_vect.clear();
-            return false;
-        }
-
-        x_vect.push_back(x);
-        y_vect.push_back(y);
-    }
 
     return true;
 }

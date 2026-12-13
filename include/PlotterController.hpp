@@ -30,6 +30,7 @@ public:
 private:
     bool started_ = false;
     ParametricCurve curve_;
+    bool curveValid_ = false;
     MotorDriver& motor1_;
     MotorDriver& motor2_;
     MotionManager& motionManager_;

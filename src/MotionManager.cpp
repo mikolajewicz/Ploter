@@ -1,9 +1,17 @@
 #include "MotionManager.hpp"
+#include "ParametricCurve.hpp"
 #include "HomingSequence.hpp"
+#include <cmath>
 
 extern HomingSequence homingSequence;
 extern void sendResponse(const char* message);
 extern RTC_DATA_ATTR uint32_t lastCrashStage;
+
+#include <algorithm>
+#include <cmath>
+
+constexpr double MAX_ACCELERATION = 1500.0;
+constexpr double MAX_SPEED = 1000.0;
 
 MotionManager::MotionManager(
     MotorDriver& motor1,
@@ -61,45 +69,12 @@ bool MotionManager::A2B(
         return false;
     }
 
-    if (!solver.compute()) {
-        return false;
-    }
-
-    trajectoryGenerator1.takeTrajectory(
-        solver.takeMotor1Trajectory()
-    );
-
-    trajectoryGenerator2.takeTrajectory(
-        solver.takeMotor2Trajectory()
-    );
-
-    trajectoryGenerator1.convertToSteps();
-    trajectoryGenerator2.convertToSteps();
-
-    std::vector<int> prepared1 =
-    trajectoryGenerator1.takeStepTrajectory();
-
-    std::vector<int> prepared2 =
-        trajectoryGenerator2.takeStepTrajectory();
-
-    xSemaphoreTake(
-        trajectoryMutex,
-        portMAX_DELAY
-    );
-
-    nextTrajectory1 = std::move(prepared1);
-    nextTrajectory2 = std::move(prepared2);
-
-    nextTimeStep = timeStep;
-    trajectoryReady = true;
-
-    xSemaphoreGive(trajectoryMutex);
-
-    return true;
+    return prepareTrajectory(timeStep);
 }
 
 bool MotionManager::startPreparedMotion()
 {
+    if (curveActive() && (cancelled || isPlanning())) return false;
     std::vector<int> trajectory1;
     std::vector<int> trajectory2;
 
@@ -143,6 +118,7 @@ bool MotionManager::startPreparedMotion()
         timeStep
     );
 
+    if (curveActive() && !synchronizedExecutor.isActive()) failed = true;
     return synchronizedExecutor.isActive();
 }
 
@@ -225,15 +201,9 @@ void MotionManager::plannerTask()
         switch (request.type)
         {
             case MotionType::PARAMETRIC:
-            {
-                success = parametric(
-                    request.tStart,
-                    request.tEnd,
-                    request.timeStep
-                );
-
+                success = prepareChunk();
+                failed = !success;
                 break;
-            }
 
             case MotionType::A2B:
             {
@@ -249,6 +219,10 @@ void MotionManager::plannerTask()
                 );
 
                 lastCrashStage = 121;
+
+                if (curveActive() && !success)
+                failed = true;
+
                 break;
             }
 
@@ -292,7 +266,7 @@ void MotionManager::plannerTask()
 
         lastCrashStage = 400;
 
-        if (!success)
+        if (!success && request.type != MotionType::PARAMETRIC)
         {
             sendResponse(
                 "Motion planning failed"
@@ -350,6 +324,31 @@ bool MotionManager::planA2B(
     return true;
 }
 
+bool MotionManager::planA2BAcceleration(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double acceleration,
+    double dt
+)
+{
+    if (!std::isfinite(acceleration) || acceleration <= 0 ||
+        !std::isfinite(dt) || dt <= 0)
+        return false;
+
+    double length = std::hypot(x2 - x1, y2 - y1);
+
+    double time = std::sqrt(4.5 * length / acceleration);
+
+    time = std::ceil(time / dt) * dt;
+
+    if (!std::isfinite(time) || time <= 0)
+        return false;
+
+    return planA2B(x1, y1, x2, y2, time, dt);
+}
+
 bool MotionManager::line(
     double Ax,
     double Ay,
@@ -374,60 +373,7 @@ bool MotionManager::line(
         return false;
     }
 
-    lastCrashStage = 102;
-
-    if (!solver.compute())
-    {
-        sendResponse("DBG solver.compute FAILED");
-        return false;
-    }
-
-    lastCrashStage = 103;
-
-    trajectoryGenerator1.takeTrajectory(
-        solver.takeMotor1Trajectory()
-    );
-
-    lastCrashStage = 104;
-
-    trajectoryGenerator2.takeTrajectory(
-        solver.takeMotor2Trajectory()
-    );
-
-    lastCrashStage = 105;
-
-    trajectoryGenerator1.convertToSteps();
-
-    lastCrashStage = 106;
-
-    trajectoryGenerator2.convertToSteps();
-
-    lastCrashStage = 107;
-
-    std::vector<int> prepared1 =
-        trajectoryGenerator1.takeStepTrajectory();
-
-    lastCrashStage = 108;
-
-    std::vector<int> prepared2 =
-        trajectoryGenerator2.takeStepTrajectory();
-
-    lastCrashStage = 109;
-
-    xSemaphoreTake(
-        trajectoryMutex,
-        portMAX_DELAY
-    );
-
-    nextTrajectory1 = std::move(prepared1);
-    nextTrajectory2 = std::move(prepared2);
-
-    nextTimeStep = timeStep;
-    trajectoryReady = true;
-
-    xSemaphoreGive(trajectoryMutex);
-
-    return true;
+    return prepareTrajectory(timeStep);
 }
 
 bool MotionManager::generateArc(
@@ -458,47 +404,8 @@ bool MotionManager::generateArc(
         return false;
     }
 
-    if (!solver.compute())
-    {
-        sendResponse("solver.compute FAILED");
-        return false;
-    }
-
-    trajectoryGenerator1.takeTrajectory(
-        solver.takeMotor1Trajectory()
-    );
-
-    trajectoryGenerator2.takeTrajectory(
-        solver.takeMotor2Trajectory()
-    );
-
-    trajectoryGenerator1.convertToSteps();
-    trajectoryGenerator2.convertToSteps();
-
-    std::vector<int> prepared1 =
-        trajectoryGenerator1.takeStepTrajectory();
-
-    std::vector<int> prepared2 =
-        trajectoryGenerator2.takeStepTrajectory();
-
-    xSemaphoreTake(
-        trajectoryMutex,
-        portMAX_DELAY
-    );
-
-    nextTrajectory1 = std::move(prepared1);
-    nextTrajectory2 = std::move(prepared2);
-
-    nextTimeStep = timeStep;
-    trajectoryReady = true;
-
-    xSemaphoreGive(trajectoryMutex);
-
-    // sendResponse("LINE READY");
-
-    return true;
+    return prepareTrajectory(timeStep);
 }
-
 
 bool MotionManager::planLine(
     double pointA_x,
@@ -669,7 +576,7 @@ bool MotionManager::calculateCurrentPosition(){
 bool MotionManager::followTarget()
 {
     if (
-        !liveTargetReceived ||
+        curveActive() || !liveTargetReceived ||
         millis() - liveTargetLastUpdate > 500
     )
     {
@@ -897,7 +804,7 @@ bool MotionManager::canPlanNext()
 bool MotionManager::isBusy()
 {
     return
-        isPlanning() ||
+        curveActive() || isPlanning() ||
         isTrajectoryReady() ||
         motionExecutor1.isActive() ||
         motionExecutor2.isActive() ||
@@ -951,3 +858,179 @@ void MotionManager::stopSynchronizedMotion()
 }
 
 
+
+bool MotionManager::prepareTrajectory(double dt, bool continuous)
+{
+    if (!solver.compute()) return false;
+    trajectoryGenerator1.takeTrajectory(solver.takeMotor1Trajectory());
+    trajectoryGenerator2.takeTrajectory(solver.takeMotor2Trajectory());
+    if (continuous) {
+        trajectoryGenerator1.convertToSteps(residue1);
+        trajectoryGenerator2.convertToSteps(residue2);
+    } else {
+        trajectoryGenerator1.convertToSteps();
+        trajectoryGenerator2.convertToSteps();
+    }
+    auto a = trajectoryGenerator1.takeStepTrajectory();
+    auto b = trajectoryGenerator2.takeStepTrajectory();
+    if (continuous) {
+        if (a.empty() || a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::abs(a[i]) > dt * 10000 || std::abs(b[i]) > dt * 10000)
+                return false;
+    }
+    xSemaphoreTake(trajectoryMutex, portMAX_DELAY);
+    nextTrajectory1 = std::move(a);
+    nextTrajectory2 = std::move(b);
+    nextTimeStep = dt;
+    trajectoryReady = true;
+    xSemaphoreGive(trajectoryMutex);
+    return true;
+}
+
+bool MotionManager::startCurve(const ParametricCurve& formula)
+{
+    const double T = formula.duration();
+
+    if (!plannerTaskHandle || isBusy() ||
+        !std::isfinite(T) || T < 0.1 || T > 86400 ||
+        !motor1.isEnabled() || !motor2.isEnabled() ||
+        motor1.isRunning() || motor2.isRunning())
+        return false;
+
+    double x, y;
+
+    if (!formula.point(0, x, y) ||
+        !std::isfinite(x) || !std::isfinite(y) ||
+        std::abs(x) > 130 || std::abs(y) > 95 ||
+        !calculateCurrentPosition())
+        return false;
+
+    const double distance =
+        std::hypot(current_x - x, current_y - y);
+
+    if (!std::isfinite(distance))
+        return false;
+
+    nextSample = 0;
+    totalSamples = static_cast<unsigned>(std::ceil(T * 100));
+
+    residue1 = residue2 = 0;
+    cancelled = failed = false;
+
+    curve = &formula;
+    restoreCurvePen = false;
+
+    if (distance > 0.5)
+    {
+        const double accelTime =
+            std::sqrt(4.5 * distance / MAX_ACCELERATION);
+
+        const double speedTime =
+            1.5 * distance / MAX_SPEED;
+
+        const double duration =
+            std::max(accelTime, speedTime);
+
+        const double segments =
+            std::min(std::ceil(duration / 0.01), 599.0);
+
+        const double dt = duration / segments;
+
+        restoreCurvePen = pen.isDown();
+
+        if (restoreCurvePen)
+        {
+            pen.up();
+            startPause(300);
+        }
+
+        if (!planA2B(current_x, current_y, x, y, duration, dt))
+        {
+            curve = nullptr;
+            return false;
+        }
+    }
+
+    liveTargetReceived = false;
+    current_speed = 0;
+
+    return true;
+}
+ 
+// Tylko planner zmienia indeks i reszty w czasie obliczeń.
+bool MotionManager::prepareChunk()
+{
+    const unsigned left = totalSamples - nextSample;
+    const unsigned count = left < 100 ? left : 100;
+    const double dt = curve->duration() / totalSamples;
+    if (!solver.parametric(*curve, nextSample, count, dt) ||
+        !prepareTrajectory(dt, true)) return false;
+    nextSample += count;
+    return true;
+}
+
+void MotionManager::cancelCurve()
+{
+    if (curveActive()) cancelled = true;
+}
+
+void MotionManager::updateCurve()
+{
+    if (!curveActive() || isPlanning())
+        return;
+
+    if (cancelled || failed || nextSample == totalSamples)
+    {
+        if (cancelled)
+            clearPreparedMotion();
+
+        if (isExecutingMotion() || isTrajectoryReady())
+            return;
+
+        curve = nullptr;
+        pen.up();
+
+        sendResponse(cancelled ? "CURVE RUN STOPPED" :
+                     failed ? "ERR CURVE PLAN" :
+                     "CURVE RUN FINISHED");
+        return;
+    }
+
+    if (!canPlanNext())
+        return;
+
+    if (nextSample == 0)
+    {
+        if (isExecutingMotion() || isPauseActive())
+            return;
+
+        double x, y;
+
+        if (!curve->point(0, x, y) ||
+            !calculateCurrentPosition() ||
+            !(std::hypot(current_x - x, current_y - y) <= 0.5))
+        {
+            failed = true;
+            return;
+        }
+
+        if (restoreCurvePen)
+        {
+            pen.down();
+            restoreCurvePen = false;
+            startPause(300);
+        }
+    }
+
+    MotionRequest request{};
+    request.type = MotionType::PARAMETRIC;
+
+    pendingPlans_.fetch_add(1);
+
+    if (xQueueSend(motionQueue, &request, 0) != pdTRUE)
+    {
+        pendingPlans_.fetch_sub(1);
+        failed = true;
+    }
+}

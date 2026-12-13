@@ -4,7 +4,7 @@ import sys
 from math import isfinite
 from time import monotonic
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QApplication
 
@@ -41,7 +41,14 @@ class Ploter(Okno):
         self.limit_krzywej.timeout.connect(
             lambda: self.wynik_krzywej("Brak potwierdzenia. Sprawdź połączenie i firmware.")
         )
-        self.wyslij_krzywa.clicked.connect(self.wyslij_wzory)
+        self.start_po_wzorach = False
+        self.wyslij_krzywa.clicked.connect(lambda: self.wyslij_wzory(False))
+        self.start_krzywej.clicked.connect(lambda: self.wyslij_wzory(True))
+        for klawisz in ("Ctrl+Return", "Ctrl+Enter"):
+            skrot = QShortcut(QKeySequence(klawisz), self.start_krzywej.parentWidget())
+            skrot.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            skrot.setAutoRepeat(False)
+            skrot.activated.connect(self.start_krzywej.click)
         self.wzor_x.textChanged.connect(self.stan_krzywej.clear)
         self.wzor_y.textChanged.connect(self.stan_krzywej.clear)
         self.czas_krzywej.valueChanged.connect(self.stan_krzywej.clear)
@@ -170,7 +177,13 @@ class Ploter(Okno):
         self.wpis("> " + tekst)
         return self.lacze.wyslij((tekst + "\n").encode("ascii"))
 
-    def wyslij_wzory(self):
+    def wyslij_wzory(self, uruchom=False):
+        if self.limit_krzywej.isActive():
+            return
+        if uruchom and not self.mozna_uruchomic():
+            self.stan_krzywej.setText("Sprawdź połączenie, START i HOME lub poczekaj na koniec operacji.")
+            return
+        self.czas_krzywej.interpretText()
         x = self.wzor_x.text().strip()
         y = self.wzor_y.text().strip()
         if not x or not y:
@@ -195,6 +208,7 @@ class Ploter(Okno):
             return
 
         if self.wyslij_linie(tekst):
+            self.start_po_wzorach = uruchom
             self.limit_krzywej.start(5000)
             self.wynik_krzywej("Oczekiwanie na ESP32…", oczekiwanie=True)
         else:
@@ -202,8 +216,9 @@ class Ploter(Okno):
 
     def wynik_krzywej(self, komunikat, oczekiwanie=False):
         if not oczekiwanie:
+            self.start_po_wzorach = False
             self.limit_krzywej.stop()
-        for pole in (self.wzor_x, self.wzor_y, self.czas_krzywej, self.wyslij_krzywa):
+        for pole in (self.wzor_x, self.wzor_y, self.czas_krzywej, self.wyslij_krzywa, self.start_krzywej):
             pole.setEnabled(not oczekiwanie)
         self.stan_krzywej.setText(komunikat)
 
@@ -215,7 +230,9 @@ class Ploter(Okno):
 
     def polecenie(self, tekst):
         komenda = tekst.upper()
-        if komenda.startswith("CURVE ") and self.limit_krzywej.isActive():
+        if komenda in ("STOP", "DISABLE", "HOME"):
+            self.start_po_wzorach = False
+        if (komenda.startswith("CURVE ") or komenda == "CURVE_RUN") and self.limit_krzywej.isActive():
             self.wpis("Zaczekaj na odpowiedź ESP32 na poprzednie wzory.")
             return
         if komenda in ("STOP", "DISABLE"):
@@ -318,7 +335,28 @@ class Ploter(Okno):
         if linia == "PONG":
             return
         self.wpis("ESP  " + linia)
+        if linia in ("ALL STOPPED", "MOTORS DISABLED", "ERR HOME REQUIRED", "ERR START REQUIRED"):
+            self.wynik_krzywej(linia)
+        if linia.startswith("CURVE RUN "):
+            self.wynik_krzywej({
+                "CURVE RUN STARTED": "Rozpoczęto wykonywanie krzywej.",
+                "CURVE RUN FINISHED": "Zakończono wykonywanie krzywej.",
+                "CURVE RUN STOPPED": "Zatrzymano wykonywanie krzywej.",
+            }.get(linia, linia))
+            return
         if linia == "CURVE OK" or linia.startswith("ERR CURVE "):
+            if linia == "CURVE OK" and self.limit_krzywej.isActive() and self.start_po_wzorach:
+                self.start_po_wzorach = False
+                if self.lacze.transfer or not self.mozna_uruchomic():
+                    self.wynik_krzywej("Anulowano start krzywej.")
+                elif self.wyslij_linie("CURVE_RUN"):
+                    self.limit_krzywej.start(5000)
+                    self.wynik_krzywej("Oczekiwanie na start krzywej…", oczekiwanie=True)
+                else:
+                    self.wynik_krzywej("Nie udało się uruchomić krzywej.")
+                return
+            if linia.startswith("ERR CURVE ") and not self.limit_krzywej.isActive():
+                self.stan_krzywej.setText(linia)
             if self.limit_krzywej.isActive():
                 odpowiedzi = {
                     "CURVE OK": "ESP32 przyjęło oba wzory i czas.",

@@ -7,6 +7,7 @@
 #include "PenController.hpp"
 #include "GCodeProgram.hpp"
 #include "SerialCommandHandler.h"
+#include "ParametricCurve.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -52,12 +53,30 @@ void PlotterController::processCommands()
         else if (strcasecmp(command.text, "STATE") == 0)
         {
             if (!started_) sendResponse("MOTORS DISABLED");
+            else if (motionManager_.curveActive()) sendResponse("STATE CURVE");
             else if (homingSequence_.isActive()) sendResponse("STATE HOMING");
             else if (homingSequence_.isReady()) sendResponse("STATE READY");
             else sendResponse("STATE STARTED");
         }
+        else if (motionManager_.curveActive() && strcasecmp(command.text, "stop") != 0
+                 && strcmp(command.text, "DISABLE") != 0)
+        {
+            sendResponse("ERR CURVE BUSY");
+        }
+        else if (strcmp(command.text, "CURVE_RUN") == 0)
+        {
+            if (!started_) sendResponse("ERR START REQUIRED");
+            else if (!homingSequence_.isReady()) sendResponse("ERR HOME REQUIRED");
+            else if (!curveValid_) sendResponse("ERR CURVE SEND FIRST");
+            else if (gcodeProgram_.isRunning() || homingSequence_.isActive())
+                sendResponse("ERR CURVE BUSY");
+            else if (!motionManager_.startCurve(curve_))
+                sendResponse("ERR CURVE CHECK START POSITION, TIME OR MOTORS");
+            else sendResponse("CURVE RUN STARTED");
+        }
         else if (strncmp(command.text, "CURVE ", 6) == 0)
         {
+            curveValid_ = false;
             // Sam zapis wzorów w RAM jest dostępny również przed START.
             // Nie zmieniamy wielkości liter, t i T mają inne znaczenie.
             if (gcodeProgram_.isRunning() || homingSequence_.isActive())
@@ -66,6 +85,7 @@ void PlotterController::processCommands()
             }
             else if (curve_.compileCommand(command.text))
             {
+                curveValid_ = true;
                 sendResponse("CURVE OK");
             }
             else
@@ -126,15 +146,18 @@ void PlotterController::processCommands()
     if (tabletCommands != nullptr &&
         xQueueReceive(tabletCommands, &command, 0) == pdTRUE)
     {
-        if (started_ && homingSequence_.isReady() && !gcodeProgram_.isRunning())
+        if (started_ && !motionManager_.curveActive() && homingSequence_.isReady() && !gcodeProgram_.isRunning())
         {
             commandHandler_.processCommand(command.text);
         }
     }
+    motionManager_.updateCurve();
 }
 
 void PlotterController::stop()
 {
+    curveValid_ = false;
+    motionManager_.cancelCurve();
     gcodeProgram_.stop();
     motionManager_.clearLiveTarget();
     motionManager_.clearPreparedMotion();

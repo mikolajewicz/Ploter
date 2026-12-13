@@ -217,9 +217,11 @@ class Okno(QMainWindow):
         self.stan_krzywej = QLabel("Wysłanie wzorów nie uruchamia ruchu.")
         self.stan_krzywej.setWordWrap(True)
         self.wyslij_krzywa = QPushButton("Wyślij wzory do ESP32")
-        self.wyslij_krzywa.setObjectName("wykonaj")
+        self.start_krzywej = QPushButton("Uruchom krzywą   Ctrl+Enter")
+        self.start_krzywej.setObjectName("wykonaj")
+        self.start_krzywej.setToolTip("Wyślij aktualne wzory i uruchom po potwierdzeniu przez ESP32")
         uklad.addWidget(self.stan_krzywej)
-        uklad.addWidget(self.wyslij_krzywa)
+        uklad.addLayout(wiersz(self.wyslij_krzywa, self.start_krzywej))
         return strona
 
     def zmien_panel(self):

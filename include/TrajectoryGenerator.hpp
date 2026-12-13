@@ -28,6 +28,8 @@ public:
 
     void convertToSteps();
 
+    void convertToSteps(double& residue);
+
     bool trapezoidalProfile(double distance, double time, double acceleration, double timeStep);
 
     void takeTrajectory(std::vector<double>&& trajectoryPoints);

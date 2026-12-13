@@ -164,7 +164,7 @@ Kinematics Solver;
 
 PenController pen(
     SERVO_PIN,
-    135,     // góra
+    140,     // góra
     90      // dół
 );
 

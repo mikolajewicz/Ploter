@@ -129,6 +129,11 @@ bool TrajectoryGenerator::getCurrentPosition(double& point) {
 }
 
 void TrajectoryGenerator::convertToSteps() {
+    double residue = 0;
+    convertToSteps(residue);
+}
+
+void TrajectoryGenerator::convertToSteps(double& residue) {
     
     stepTrajectory.clear();
     
@@ -141,7 +146,7 @@ void TrajectoryGenerator::convertToSteps() {
 
     current_id = 0;
     double diffrence = 0;
-    double residue = 0;
+
     
     for (size_t i = 0; i + 1 < trajectoryPoints.size(); ++i) {
         diffrence = (trajectoryPoints[i + 1] - trajectoryPoints[i]) / 360.0 * stepsPerRevolution + residue;

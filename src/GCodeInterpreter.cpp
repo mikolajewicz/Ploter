@@ -1,6 +1,7 @@
 #include "GCodeInterpreter.hpp"
 #include "MotionManager.hpp"
 #include <cstdlib>
+#include <cmath>
 
 extern void sendResponse(const char* message);
 
@@ -105,12 +106,14 @@ void GCodeInterpreter::processCommand(
         double targetX = startX;
         double targetY = startY;
         double duration = 0.0;
+        double acceleration = 0.0;
 
         bool hasX = false;
         bool hasY = false;
         bool hasT = false;
+        bool hasA = false;
 
-        // Odczyt parametrów X, Y i T
+        // Odczyt parametrów X, Y oraz T lub A
         const char* p = normalizedLine.c_str() + 3;
 
         while (*p)
@@ -127,7 +130,7 @@ void GCodeInterpreter::processCommand(
 
             char word = *p++;
 
-            if (word != 'X' && word != 'Y' && word != 'T')
+            if (word != 'X' && word != 'Y' && word != 'T' && word != 'A')
             {
                 sendResponse("ERR MVS unknown parameter");
                 return;
@@ -172,7 +175,7 @@ void GCodeInterpreter::processCommand(
                     ? value
                     : startY + value;
             }
-            else
+            else if (word == 'T')
             {
                 if (hasT)
                 {
@@ -183,6 +186,17 @@ void GCodeInterpreter::processCommand(
                 hasT = true;
                 duration = value;
             }
+            else if (word == 'A')
+            {
+                if (hasA)
+                {
+                    sendResponse("ERR MVS duplicate A");
+                    return;
+                }
+
+                hasA = true;
+                acceleration = value;
+            }
         }
 
         // Kontrola parametrów
@@ -192,7 +206,29 @@ void GCodeInterpreter::processCommand(
             return;
         }
 
-        if (!hasT || duration < 0.05)
+        if (hasT == hasA)
+        {
+            sendResponse("ERR MVS use T or A");
+            return;
+        }
+
+        if (hasA)
+        {
+            if (acceleration <= 0.0)
+            {
+                sendResponse("ERR MVS invalid A");
+                return;
+            }
+
+            // A2B rozpędza się przez 1/3 czasu przejazdu.
+            const double distance = std::hypot(targetX - startX, targetY - startY);
+            duration = std::sqrt(4.5 * distance / acceleration);
+
+            if (duration < 0.05)
+                duration = 0.05;
+        }
+
+        if (!std::isfinite(duration) || duration < 0.05)
         {
             sendResponse("ERR MVS invalid T");
             return;

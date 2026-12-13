@@ -80,37 +80,6 @@ private:
         double timeStep;
     };
 
-
-    struct CurvePath
-    {
-        std::vector<int> first;
-        std::vector<int> second;
-
-        double dt = 0.01;
-    };
-
-    enum class Phase
-    {
-        Idle,
-        Planning,
-        Approach,
-        Lowering,
-        Drawing,
-        Cancelled
-    };
-
-    Phase phase = Phase::Idle;
-
-    uint32_t penChanged = 0;
-
-    ParametricCurve plannedCurve;
-
-    ParametricCurve curve_;
-
-    double curveTime = 0.0;
-
-    bool curveActive = false;
-
     QueueHandle_t motionQueue = nullptr;
     TaskHandle_t plannerTaskHandle = nullptr;
     SemaphoreHandle_t trajectoryMutex = nullptr;
@@ -141,6 +110,27 @@ private:
     uint32_t pauseDuration = 0;
 
     std::atomic<uint32_t> pendingPlans_{0};
+
+    const ParametricCurve* curve = nullptr;
+
+    unsigned nextSample = 0;
+    unsigned totalSamples = 0;
+
+    double residue1 = 0;
+    double residue2 = 0;
+
+    bool cancelled = false;
+    bool failed = false;
+
+    bool prepareTrajectory(
+        double dt,
+        bool continuous = false
+    );
+
+    bool prepareChunk();
+
+    bool restoreCurvePen = false;
+    
 
 public:
     MotionManager(
@@ -205,6 +195,15 @@ public:
         double timeStep
     );
 
+    bool planA2BAcceleration(
+        double x1,
+        double y1,
+        double x2,
+        double y2,
+        double acceleration,
+        double dt = 0.01
+    );
+
     bool planLine(
         double pointA_x,
         double pointA_y,
@@ -256,37 +255,17 @@ public:
     
     bool isExecutingMotion() const;
     bool isSynchronizedMotionActive() const;
+    
+    bool startCurve(const ParametricCurve& formula);
+
+    void updateCurve();
+
+    void cancelCurve();
+
+    bool curveActive() const
+    {
+        return curve != nullptr;
+    }
+
     void stopSynchronizedMotion();
-
-    void MotionManager::updateCurve()
-    {
-        if (!curveActive || !canPlanNext())
-            return;
-
-        double tEnd = std::min(
-            curveTime + 1.0,
-            curve_.duration()
-        );
-
-        if (planCurve(curveTime, tEnd))
-        {
-            curveTime = tEnd;
-
-            if (curveTime >= curve_.duration())
-                curveActive = false;
-        }
-    }
-
-    bool MotionManager::parametric(
-    double tStart,
-    double tEnd,
-    double dt
-    )
-    {
-        if (!solver.parametric(curve_, tStart, tEnd, dt))
-            return false;
-
-        return prepareTrajectory(dt);
-    }
 };
-

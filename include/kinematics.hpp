@@ -14,11 +14,11 @@ public:
     
     bool compute();
 
-    bool Kinematics::parametric(
+    bool parametric(
         const ParametricCurve& curve,
-        double startTime,
-        double endTime,
-        double timeStep
+        unsigned first,
+        unsigned count,
+        double dt
     );
 
     void setPath(std::vector<double>& x_vect, std::vector<double>& y_vect);
@@ -64,10 +64,6 @@ public:
         double center_y,
         bool clockwise,
         double speed, // mm/s
-        double timeStep = 0.01);
-
-    bool parametric(
-        const ParametricCurve& curve,
         double timeStep = 0.01);
 
     void clearPath()
