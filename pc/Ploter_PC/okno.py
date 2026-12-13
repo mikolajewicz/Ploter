@@ -21,17 +21,17 @@ KRZYWE = (
     ("Serce", "64*sin(2*pi*t/25)^3",
      "52*cos(2*pi*t/25)-20*cos(4*pi*t/25)-8*cos(6*pi*t/25)-4*cos(8*pi*t/25)", 25,
      lambda a: (64*sin(a)**3, 52*cos(a)-20*cos(2*a)-8*cos(3*a)-4*cos(4*a))),
-    ("Spirala", "70*t/T*cos(10*pi*t/T)", "70*t/T*sin(10*pi*t/T)", 40,
-         lambda a: (70*a/(2*pi)*cos(5*a), 70*a/(2*pi)*sin(5*a))),
+    ("Spirala", "1.75*t*cos(pi*t/4)", "1.75*t*sin(pi*t/4)", 40,
+     lambda a: (70*a/(2*pi)*cos(5*a), 70*a/(2*pi)*sin(5*a))),
     ("Róża", "70*cos(4*pi*t/15)*cos(pi*t/15)", "70*cos(4*pi*t/15)*sin(pi*t/15)", 30,
      lambda a: (70*cos(4*a)*cos(a), 70*cos(4*a)*sin(a))),
     ("Lissajous", "70*sin(pi*t/5)", "50*sin(4*pi*t/15)", 30,
      lambda a: (70*sin(3*a), 50*sin(4*a))),
-    ("Epicykloida",
-    "50*sin(t)-22.5*sin(10*t/3)",
-    "50*cos(t)-22.5*cos(10*t/3)", 18.850,
-    lambda a: (50*sin(3*a)-22.5*sin(10*a),
-                -50*cos(3*a)+22.5*cos(10*a))),
+    ("Cykloida", "10*(2*pi*t/5-sin(2*pi*t/5)-3*pi)", "10*(1-cos(2*pi*t/5))", 15,
+     lambda a: (10*(3*a-sin(3*a)-3*pi), 10*(1-cos(3*a)))),
+    ("Epicykloida", "50*sin(t)-22.5*sin(10*t/3)",
+     "50*cos(t)-22.5*cos(10*t/3)", 18.850,
+     lambda a: (50*sin(3*a)-22.5*sin(10*a), -50*cos(3*a)+22.5*cos(10*a))),
 )
 
 
@@ -128,6 +128,14 @@ class Okno(QMainWindow):
         self.polacz = QPushButton("Połącz")
         self.status = QLabel("Rozłączono")
         self.status.setMinimumWidth(118)
+        self.symulacja = Przelacznik("Symulacja")
+        self.symulacja.setToolTip("Pracuj lokalnie bez połączenia z ploterem")
+        self.tempo = QComboBox()
+        for v in (0.5, 1, 2, 5, 10, 50):
+            self.tempo.addItem(f"×{v:g}", v)
+        self.tempo.setCurrentIndex(1)
+        self.tempo.setToolTip("Szybkość symulacji")
+        self.tempo.hide()
         self.ciemny = Przelacznik("Tryb ciemny")
         self.ciemny.setChecked(True)
         self.pokaz_panel = QPushButton("Ukryj panel sterowania")
@@ -135,7 +143,7 @@ class Okno(QMainWindow):
         logo.setObjectName("logo")
         self.pokaz_panel.setFixedWidth(max(self.pokaz_panel.sizeHint().width() + 24, 200))
         uklad.addLayout(wiersz(logo, self.tryb, self.adres, self.polacz,
-                                self.status, None, self.ciemny, self.pokaz_panel))
+                                self.status, None, self.symulacja, self.tempo, self.ciemny, self.pokaz_panel))
 
         podzial = QSplitter(Qt.Orientation.Horizontal)
         podzial.setChildrenCollapsible(False)
@@ -152,6 +160,7 @@ class Okno(QMainWindow):
         pole.addWidget(self.panel_napedow)
         podzial.addWidget(lewa)
         self.start = QPushButton("START")
+        self.start.setMinimumWidth(108)
         self.home = QPushButton("HOME")
         self.stop = QPushButton("STOP")
         self.stop.setObjectName("stop")
@@ -167,6 +176,7 @@ class Okno(QMainWindow):
         self.reczne = Przelacznik("Sterowanie ręczne")
         self.reczne.setChecked(True)
         self.pozycja = QLabel("ESP   X —   Y — mm")
+        self.pozycja.setMinimumWidth(246)
         self.pisak = QLabel("Pisak —")
         self.wejscie = wiersz(self.reczne, self.mysz, None, self.kursor)
         self.przyciski.addLayout(self.wejscie)
@@ -213,7 +223,8 @@ class Okno(QMainWindow):
         dol, terminal = panel()
         self.prawa.addWidget(dol)
         self.wyczysc_log = QPushButton("Wyczyść")
-        terminal.addLayout(wiersz(naglowek("Konsola ESP32"), None, self.wyczysc_log))
+        self.tytul_konsoli = naglowek("Konsola ESP32")
+        terminal.addLayout(wiersz(self.tytul_konsoli, None, self.wyczysc_log))
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(1500)

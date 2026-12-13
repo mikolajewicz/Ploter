@@ -13,9 +13,13 @@ from okno import Okno
 
 
 class Ploter(Okno):
-    def __init__(self):
+    def __init__(self, symuluj=False):
         super().__init__()
-        self.lacze = Lacze(self)
+        self.sprzet = self.lacze = Lacze(self)
+        self.model = None
+        self.arkusze = {}
+        self.symulacja.toggled.connect(self.zmien_symulacje)
+        self.tempo.currentIndexChanged.connect(self.zmien_tempo)
         self.esc = QShortcut(QKeySequence("Esc"), self)
         self.esc.setAutoRepeat(False)
         self.esc.activated.connect(self.wylacz_reczne)
@@ -71,7 +75,59 @@ class Ploter(Okno):
         self.mysz.toggled.connect(self.zmien_mysz)
         self.reczne.toggled.connect(self.odswiez)
         self.odswiez()
-        self.przelacz_polaczenie()
+        if symuluj:
+            self.symulacja.setChecked(True)
+        else:
+            self.przelacz_polaczenie()
+
+    def zmien_tempo(self):
+        if self.model is not None:
+            self.model.tempo = self.tempo.currentData()
+
+    def zmien_symulacje(self, wlacz):
+        if (self.lacze.transfer or
+                (wlacz and self.sprzet.polaczone and
+                 (self.bazowanie != "wyłączony" or self.program or self.limit_krzywej.isActive()))):
+            self.symulacja.blockSignals(True)
+            self.symulacja.setChecked(not wlacz)
+            self.symulacja.blockSignals(False)
+            self.wpis("Zakończ zapis i wyłącz napędy przyciskiem DISABLE przed zmianą trybu.")
+            return
+        if wlacz and self.model is None:
+            from symulator import Symulator
+            self.model = Symulator(self)
+            self.model.linia.connect(self.odbierz)
+            self.model.polaczono.connect(self.polaczono)
+            self.model.rozlaczono.connect(self.rozlaczono)
+        self.lacze.aktywne = False
+        self.lacze.zamknij()
+        self.reczne.setChecked(False)
+        self.mysz.setChecked(False)
+        self.start_po_wzorach = False
+        self.arkusze[not wlacz] = self.kartka.slad, self.kartka.rysunek
+        self.kartka.wyczysc()
+        if wlacz in self.arkusze:
+            self.kartka.slad, self.kartka.rysunek = self.arkusze[wlacz]
+        self.lacze = self.model if wlacz else self.sprzet
+        for pole in (self.tryb, self.adres, self.polacz):
+            pole.setVisible(not wlacz)
+            pole.setEnabled(not wlacz)
+        self.polacz.setText("Połącz")
+        self.tempo.setVisible(wlacz)
+        self.z_esp.setText("Uruchom zapis" if wlacz else "Uruchom z ESP")
+        self.tytul_konsoli.setText("Konsola symulatora" if wlacz else "Konsola ESP32")
+        self.komenda.setPlaceholderText("Polecenie symulatora…" if wlacz else "Polecenie ESP32…")
+        self.wyslij_krzywa.setText("Zapisz wzory" if wlacz else "Wyślij wzory do ESP32")
+        self.start_krzywej.setText("Uruchom   Ctrl+Enter" if wlacz else "Uruchom krzywą   Ctrl+Enter")
+        self.zapisz.setToolTip("Zapisz kod w symulatorze" if wlacz else "Zapisz kod w ESP32 bez uruchamiania")
+        self.status.setStyleSheet("color: #168d72; font-weight: bold;" if wlacz else "")
+        if wlacz:
+            self.zmien_tempo()
+            self.status.setText("Start C++…")
+            self.model.start()
+        else:
+            self.wpis("Sterowanie sprzętowe • Kliknij Połącz, aby połączyć się z ploterem.")
+        self.odswiez()
 
     def wpis(self, tekst):
         self.log.appendPlainText(tekst)
@@ -82,6 +138,8 @@ class Ploter(Okno):
         self.adres.setText(self.adresy[tryb])
 
     def przelacz_polaczenie(self):
+        if self.lacze is not self.sprzet:
+            return
         if self.lacze.aktywne:
             if self.lacze.transfer:
                 self.wpis("Poczekaj na zakończenie zapisu.")
@@ -97,7 +155,9 @@ class Ploter(Okno):
         self.adres.setEnabled(not self.lacze.aktywne)
 
     def polaczono(self):
-        self.status.setText("Połączono")
+        self.status.setText("SYMULACJA" if self.lacze is self.model else "Połączono")
+        if self.lacze is self.model:
+            self.wpis("Symulacja C++ • Naciśnij START, następnie HOME.")
         self.wpis(f"Połączono • {self.lacze.adres}")
         self.stan_krzywej.clear()
         self.odswiez()
@@ -221,6 +281,8 @@ class Ploter(Okno):
         for pole in (self.wzor_x, self.wzor_y, self.czas_krzywej, self.wyslij_krzywa,
                      self.start_krzywej, self.rysuj_krzywa):
             pole.setEnabled(not oczekiwanie)
+        if self.lacze is self.model:
+            komunikat = komunikat.replace("ESP32", "Symulator")
         self.stan_krzywej.setText(komunikat)
 
     def z_konsoli(self):
@@ -335,10 +397,12 @@ class Ploter(Okno):
             return
         if linia == "PONG":
             return
-        self.wpis("ESP  " + linia)
+        self.wpis(("SIM  " if self.lacze is self.model else "ESP  ") + linia)
         if linia in ("ALL STOPPED", "MOTORS DISABLED", "ERR HOME REQUIRED", "ERR START REQUIRED"):
             self.wynik_krzywej(linia)
         if linia.startswith("CURVE RUN "):
+            if self.lacze is self.model and linia == "CURVE RUN STOPPED" and self.stan_krzywej.text().startswith("ERR CURVE"):
+                return
             self.wynik_krzywej({
                 "CURVE RUN STARTED": "Rozpoczęto wykonywanie krzywej.",
                 "CURVE RUN FINISHED": "Zakończono wykonywanie krzywej.",
@@ -384,6 +448,10 @@ class Ploter(Okno):
             self.bazowanie = "włączony"
         elif linia in ("STATE HOMING", "HOME ACCEPTED", "HOME sequence started", "ERR HOME BUSY"):
             self.bazowanie = "bazowanie"
+            if self.lacze is self.model:
+                self.kartka.koncowka = None
+                self.kartka.update()
+                self.pozycja.setText("SIM   Bazowanie…")
         elif linia in ("STATE READY", "HOME sequence finished"):
             self.bazowanie = "gotowy"
         elif linia.startswith("HOME ERROR") or linia in (
@@ -450,7 +518,8 @@ class Ploter(Okno):
             self.wpis(f"ESP • Wznowiono POS po {czas * 1000:.0f} ms")
             self.brak_pos = False
         self.kartka.pozycja(x, y)
-        self.pozycja.setText(f"ESP   X {x:.3f}   Y {y:.3f} mm")
+        zrodlo = "SIM" if self.lacze is self.model else "ESP"
+        self.pozycja.setText(f"{zrodlo}   X {x:.3f}   Y {y:.3f} mm")
 
     def closeEvent(self, event):
         if self.lacze.transfer:
@@ -467,6 +536,6 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
-    okno = Ploter()
+    okno = Ploter(symuluj="--symulacja" in sys.argv)
     okno.show()
     sys.exit(app.exec())
