@@ -1,6 +1,6 @@
 #pragma once
 
-class NetworkManager
+class PloterNetworkManager
 {
 public:
     void begin();
@@ -8,4 +8,4 @@ public:
     static void otaTask(void* parameter);
 };
 
-extern NetworkManager networkManager;
+extern PloterNetworkManager networkManager;

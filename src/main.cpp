@@ -15,7 +15,7 @@
 #include "GCodeProgram.hpp"
 #include "esp_system.h"
 #include "CommunicationManager.hpp"
-#include "NetworkManager.hpp"
+#include "PloterNetworkManager.hpp"
 #include "HomingSequence.hpp"
 #include "PlotterController.hpp"
 #include "SynchronizedMotionExecutor.hpp"
@@ -379,7 +379,7 @@ void setup() {
 
 
     BaseType_t result = xTaskCreatePinnedToCore(
-        NetworkManager::otaTask,
+        PloterNetworkManager::otaTask,
         "OTA",
         6144,
         nullptr,

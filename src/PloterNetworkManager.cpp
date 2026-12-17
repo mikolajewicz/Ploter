@@ -1,4 +1,4 @@
-#include "NetworkManager.hpp"
+#include "PloterNetworkManager.hpp"
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -7,9 +7,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-NetworkManager networkManager;
+PloterNetworkManager networkManager;
 
-void NetworkManager::begin()
+void PloterNetworkManager::begin()
 {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // Zachowujemy poprawke plynnosci TCP.
@@ -50,7 +50,7 @@ void NetworkManager::begin()
     }
 }
 
-void NetworkManager::maintainWiFi()
+void PloterNetworkManager::maintainWiFi()
 {
     static uint32_t lastReconnectAttempt = 0;
 
@@ -66,7 +66,7 @@ void NetworkManager::maintainWiFi()
     WiFi.reconnect();
 }
 
-void NetworkManager::otaTask(void* parameter)
+void PloterNetworkManager::otaTask(void* parameter)
 {
     (void)parameter;
 
